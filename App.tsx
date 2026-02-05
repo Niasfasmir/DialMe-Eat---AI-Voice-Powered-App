@@ -1,287 +1,402 @@
+import React, { useMemo, useState } from 'react';
 
-import React, { useState, useEffect } from 'react';
-import { UserRole, GlobalState, EntityStatus, OrderStatus, Customer, LatLng } from './types';
-import AdminDashboard from './views/AdminDashboard';
-import RestaurantDashboard from './views/RestaurantDashboard';
-import CustomerDashboard from './views/CustomerDashboard';
-import RiderDashboard from './views/RiderDashboard';
+type AppService = 'DELIVERY' | 'RIDE' | 'WORKERS';
+type AppRole = 'CUSTOMER' | 'RESTAURANT' | 'RIDER' | 'WORKER' | 'ADMIN';
 
-const STORAGE_KEY = 'dialme-eat-persistent-state';
+type ApprovalStatus = 'PENDING' | 'APPROVED';
+type DeliveryStatus = 'PLACED' | 'ACCEPTED' | 'PICKED_UP' | 'DELIVERED';
+type RideStatus = 'REQUESTED' | 'ACCEPTED' | 'COMPLETED';
+type WorkerJobStatus = 'ALERTED' | 'ACCEPTED' | 'COMPLETED';
+
+interface FoodItem {
+  id: string;
+  name: string;
+  price: number;
+  restaurantId: string;
+}
+
+interface DeliveryOrder {
+  id: string;
+  customerName: string;
+  address: string;
+  restaurantId: string;
+  itemIds: string[];
+  status: DeliveryStatus;
+  riderId?: string;
+}
+
+interface Restaurant {
+  id: string;
+  name: string;
+  status: ApprovalStatus;
+}
+
+interface DeliveryRider {
+  id: string;
+  name: string;
+  status: ApprovalStatus;
+}
+
+interface RideRequest {
+  id: string;
+  passengerName: string;
+  pickup: string;
+  dropoff: string;
+  status: RideStatus;
+  riderId?: string;
+}
+
+interface WorkerProfile {
+  id: string;
+  name: string;
+  skill: string;
+  location: string;
+  status: ApprovalStatus;
+}
+
+interface WorkerJob {
+  id: string;
+  customerName: string;
+  customerContact: string;
+  skill: string;
+  location: string;
+  status: WorkerJobStatus;
+  workerId?: string;
+}
+
+const chipButton = {
+  border: '1px solid #d1d5db',
+  borderRadius: 999,
+  padding: '8px 14px',
+  background: '#fff',
+  cursor: 'pointer',
+  fontWeight: 700,
+} as const;
+
+const cardStyle = {
+  background: '#fff',
+  borderRadius: 16,
+  border: '1px solid #e5e7eb',
+  padding: 16,
+  marginBottom: 14,
+} as const;
 
 const App: React.FC = () => {
-  const [hasKey, setHasKey] = useState(false);
-  const [loginForm, setLoginForm] = useState({ username: '', password: '' });
-  const [regForm, setRegForm] = useState({ 
-    name: '', mobile: '', whatsapp: '', address: '', username: '', password: '' 
-  });
-  const [isRegistering, setIsRegistering] = useState(false);
-  const [error, setError] = useState('');
+  const [service, setService] = useState<AppService>('DELIVERY');
+  const [role, setRole] = useState<AppRole>('CUSTOMER');
 
-  const initialState: GlobalState = {
-    restaurants: [
+  const [restaurants, setRestaurants] = useState<Restaurant[]>([
+    { id: 'res-1', name: 'DialMe Kitchen', status: 'APPROVED' },
+  ]);
+  const [deliveryRiders, setDeliveryRiders] = useState<DeliveryRider[]>([
+    { id: 'dr-1', name: 'Nuwan', status: 'APPROVED' },
+  ]);
+  const [foodItems, setFoodItems] = useState<FoodItem[]>([
+    { id: 'item-1', name: 'Chicken Kottu', price: 1450, restaurantId: 'res-1' },
+  ]);
+  const [deliveryOrders, setDeliveryOrders] = useState<DeliveryOrder[]>([]);
+
+  const [rideRiders, setRideRiders] = useState<DeliveryRider[]>([
+    { id: 'rr-1', name: 'Sahan', status: 'APPROVED' },
+  ]);
+  const [rideRequests, setRideRequests] = useState<RideRequest[]>([]);
+
+  const [workers, setWorkers] = useState<WorkerProfile[]>([
+    { id: 'wk-1', name: 'Ayesh', skill: 'electrician', location: 'Colombo 07', status: 'APPROVED' },
+  ]);
+  const [workerJobs, setWorkerJobs] = useState<WorkerJob[]>([]);
+
+  const [newRestaurant, setNewRestaurant] = useState('');
+  const [newFoodName, setNewFoodName] = useState('');
+  const [newFoodPrice, setNewFoodPrice] = useState('');
+  const [selectedRestaurantId, setSelectedRestaurantId] = useState('res-1');
+  const [customerName, setCustomerName] = useState('');
+  const [customerAddress, setCustomerAddress] = useState('');
+  const [selectedItemId, setSelectedItemId] = useState('item-1');
+
+  const [passengerName, setPassengerName] = useState('');
+  const [pickup, setPickup] = useState('');
+  const [dropoff, setDropoff] = useState('');
+
+  const [workerName, setWorkerName] = useState('');
+  const [workerSkill, setWorkerSkill] = useState('electrician');
+  const [workerLocation, setWorkerLocation] = useState('');
+  const [findSkill, setFindSkill] = useState('electrician');
+  const [findLocation, setFindLocation] = useState('');
+  const [jobCustomerName, setJobCustomerName] = useState('');
+  const [jobCustomerContact, setJobCustomerContact] = useState('');
+
+  const approvedDeliveryRiders = useMemo(
+    () => deliveryRiders.filter((r) => r.status === 'APPROVED'),
+    [deliveryRiders],
+  );
+
+  const approvedRideRiders = useMemo(() => rideRiders.filter((r) => r.status === 'APPROVED'), [rideRiders]);
+
+  const approvedWorkers = useMemo(() => workers.filter((w) => w.status === 'APPROVED'), [workers]);
+
+  const addRestaurant = () => {
+    if (!newRestaurant.trim()) return;
+    setRestaurants((prev) => [...prev, { id: `res-${Date.now()}`, name: newRestaurant.trim(), status: 'PENDING' }]);
+    setNewRestaurant('');
+  };
+
+  const addFoodItem = () => {
+    if (!newFoodName.trim() || !newFoodPrice || !selectedRestaurantId) return;
+    setFoodItems((prev) => [
+      ...prev,
+      { id: `item-${Date.now()}`, name: newFoodName.trim(), price: Number(newFoodPrice), restaurantId: selectedRestaurantId },
+    ]);
+    setNewFoodName('');
+    setNewFoodPrice('');
+  };
+
+  const createFoodOrder = () => {
+    if (!customerName || !customerAddress || !selectedItemId) return;
+    const item = foodItems.find((f) => f.id === selectedItemId);
+    if (!item) return;
+    setDeliveryOrders((prev) => [
+      ...prev,
       {
-        id: 'r1',
-        name: 'The Burger Joint',
-        ownerId: 'owner1',
-        status: EntityStatus.APPROVED,
-        items: [{ id: 'i1', name: 'Classic Burger', price: 1200, description: 'Juicy beef patty', category: 'Mains' }],
-        username: 'burger',
-        password: '123',
-        profileImageUrl: 'https://i.pravatar.cc/150?u=r1',
-        location: { lat: 6.9271, lng: 79.8612 },
-        mobile: '0771234567',
-        address: '123 Galle Road, Colombo',
-        commissionPercentage: 10
-      }
-    ],
-    customers: [],
-    riders: [
-      { id: 'rider1', name: 'Flash Rider', status: EntityStatus.APPROVED, username: 'rider', password: '123', profileImageUrl: 'https://i.pravatar.cc/150?u=rider1' }
-    ],
-    orders: [],
-    currentUserRole: UserRole.CUSTOMER,
-    adminPassword: '1989',
-    isAdminLoggedIn: false,
+        id: `ord-${Date.now()}`,
+        customerName,
+        address: customerAddress,
+        restaurantId: item.restaurantId,
+        itemIds: [item.id],
+        status: 'PLACED',
+      },
+    ]);
   };
 
-  const [state, setState] = useState<GlobalState>(() => {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        return { 
-          ...parsed, 
-          loggedInRestaurantId: undefined, 
-          loggedInRiderId: undefined,
-          loggedInCustomerId: undefined,
-          isAdminLoggedIn: false, // Reset admin login on refresh for security
-          adminPassword: parsed.adminPassword || '1989'
-        };
-      } catch (e) {
-        return initialState;
-      }
-    }
-    return initialState;
-  });
-
-  useEffect(() => {
-    const checkKey = async () => {
-      if (window.aistudio && await window.aistudio.hasSelectedApiKey()) {
-        setHasKey(true);
-      }
-    };
-    checkKey();
-  }, []);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (e) {
-      console.error("Failed to save state to localStorage (likely quota exceeded due to images):", e);
-    }
-  }, [state]);
-
-  const handleSelectKey = async () => {
-    if (window.aistudio) {
-      await window.aistudio.openSelectKey();
-      setHasKey(true);
-    }
+  const createRideRequest = () => {
+    if (!passengerName || !pickup || !dropoff) return;
+    setRideRequests((prev) => [
+      ...prev,
+      { id: `ride-${Date.now()}`, passengerName, pickup, dropoff, status: 'REQUESTED' },
+    ]);
   };
 
-  const updateState = (updater: (prev: GlobalState) => GlobalState) => {
-    setState(updater);
+  const registerWorker = () => {
+    if (!workerName || !workerLocation) return;
+    setWorkers((prev) => [
+      ...prev,
+      {
+        id: `wk-${Date.now()}`,
+        name: workerName,
+        skill: workerSkill.toLowerCase(),
+        location: workerLocation,
+        status: 'PENDING',
+      },
+    ]);
+    setWorkerName('');
+    setWorkerLocation('');
   };
 
-  const handleLogin = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (state.currentUserRole === UserRole.ADMIN) {
-      if (loginForm.username === 'admin' && loginForm.password === state.adminPassword) {
-        updateState(s => ({ ...s, isAdminLoggedIn: true }));
-        setError('');
-      } else {
-        setError('Invalid admin credentials');
-      }
-    } else if (state.currentUserRole === UserRole.RESTAURANT) {
-      const res = state.restaurants.find(r => r.username === loginForm.username && r.password === loginForm.password);
-      if (res) { updateState(s => ({ ...s, loggedInRestaurantId: res.id })); setError(''); }
-      else setError('Invalid credentials');
-    } else if (state.currentUserRole === UserRole.RIDER) {
-      const rider = state.riders.find(r => r.username === loginForm.username && r.password === loginForm.password);
-      if (rider) { updateState(s => ({ ...s, loggedInRiderId: rider.id })); setError(''); }
-      else setError('Invalid credentials');
-    } else if (state.currentUserRole === UserRole.CUSTOMER) {
-      const cust = state.customers.find(c => c.username === loginForm.username && c.password === loginForm.password);
-      if (cust) { updateState(s => ({ ...s, loggedInCustomerId: cust.id })); setError(''); }
-      else setError('Invalid credentials');
-    }
-  };
-
-  const handleRegister = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (state.customers.find(c => c.username === regForm.username)) {
-      setError('Username already taken');
-      return;
-    }
-
-    let location: LatLng | undefined;
-    try {
-      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 5000 });
-      });
-      location = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-    } catch (err) {
-      console.warn("Geolocation failed, using default.");
-      location = { lat: 6.9271, lng: 79.8612 };
-    }
-
-    const newCustomer: Customer = {
-      id: 'cust-' + Math.random().toString(36).substr(2, 9),
-      ...regForm,
-      profileImageUrl: `https://i.pravatar.cc/150?u=${regForm.username}`,
-      location
-    };
-    updateState(s => ({ 
-      ...s, 
-      customers: [...s.customers, newCustomer],
-      loggedInCustomerId: newCustomer.id 
-    }));
-    setError('');
-  };
-
-  const handleLogout = () => {
-    updateState(s => ({ 
-      ...s, 
-      loggedInRestaurantId: undefined, 
-      loggedInRiderId: undefined,
-      loggedInCustomerId: undefined,
-      isAdminLoggedIn: false
-    }));
-    setLoginForm({ username: '', password: '' });
-  };
-
-  const renderAuthForm = () => {
-    const isCustomer = state.currentUserRole === UserRole.CUSTOMER;
-    const isAdmin = state.currentUserRole === UserRole.ADMIN;
-
-    return (
-      <div className="max-w-lg mx-auto mt-12 mb-20 animate-fade-in">
-        <div className="bg-white rounded-[40px] shadow-2xl overflow-hidden border border-gray-100">
-          <div className="bg-black p-10 text-center">
-            <h2 className="text-3xl font-black text-white tracking-tighter">
-              {isAdmin ? 'Admin Access' : isCustomer ? 'Hungry?' : 'Portal Access'}
-            </h2>
-            <p className="text-gray-400 text-sm mt-2 font-medium">
-              {isAdmin ? 'System-wide management portal.' : isCustomer ? 'Sign up to order delicious food via AI voice.' : 'Login to manage your business.'}
-            </p>
-          </div>
-          
-          <div className="p-10">
-            {isCustomer && (
-              <div className="flex bg-gray-100 p-1.5 rounded-2xl mb-8">
-                <button onClick={() => { setIsRegistering(false); setError(''); }} className={`flex-1 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition ${!isRegistering ? 'bg-white shadow-sm text-red-500' : 'text-gray-400'}`}>Login</button>
-                <button onClick={() => { setIsRegistering(true); setError(''); }} className={`flex-1 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition ${isRegistering ? 'bg-white shadow-sm text-red-500' : 'text-gray-400'}`}>Register</button>
-              </div>
-            )}
-
-            {isRegistering && isCustomer ? (
-              <form onSubmit={handleRegister} className="space-y-4">
-                <div className="flex justify-center mb-6">
-                   <div className="w-24 h-24 rounded-full bg-gray-100 border-4 border-white shadow-xl overflow-hidden">
-                      <img src={`https://i.pravatar.cc/150?u=${regForm.username || 'default'}`} className="w-full h-full object-cover" alt="Profile Preview" />
-                   </div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-[10px] font-black text-gray-400 uppercase mb-1 ml-1 tracking-widest">Full Name</label>
-                    <input type="text" value={regForm.name} onChange={e => setRegForm({...regForm, name: e.target.value})} className="w-full bg-gray-50 border-gray-200 rounded-2xl px-5 py-3 text-sm font-bold focus:ring-2 focus:ring-red-500 transition" required />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-black text-gray-400 uppercase mb-1 ml-1 tracking-widest">Mobile</label>
-                    <input type="tel" value={regForm.mobile} onChange={e => setRegForm({...regForm, mobile: e.target.value})} className="w-full bg-gray-50 border-gray-200 rounded-2xl px-5 py-3 text-sm font-bold focus:ring-2 focus:ring-red-500 transition" required />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-[10px] font-black text-gray-400 uppercase mb-1 ml-1 tracking-widest">WhatsApp</label>
-                    <input type="tel" value={regForm.whatsapp} onChange={e => setRegForm({...regForm, whatsapp: e.target.value})} className="w-full bg-gray-50 border-gray-200 rounded-2xl px-5 py-3 text-sm font-bold focus:ring-2 focus:ring-red-500 transition" required />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-black text-gray-400 uppercase mb-1 ml-1 tracking-widest">Address</label>
-                    <input type="text" value={regForm.address} onChange={e => setRegForm({...regForm, address: e.target.value})} className="w-full bg-gray-50 border-gray-200 rounded-2xl px-5 py-3 text-sm font-bold focus:ring-2 focus:ring-red-500 transition" required />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-[10px] font-black text-gray-400 uppercase mb-1 ml-1 tracking-widest">Username</label>
-                    <input type="text" value={regForm.username} onChange={e => setRegForm({...regForm, username: e.target.value})} className="w-full bg-gray-50 border-gray-200 rounded-2xl px-5 py-3 text-sm font-bold focus:ring-2 focus:ring-red-500 transition" required />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-black text-gray-400 uppercase mb-1 ml-1 tracking-widest">Password</label>
-                    <input type="password" value={regForm.password} onChange={e => setRegForm({...regForm, password: e.target.value})} className="w-full bg-gray-50 border-gray-200 rounded-2xl px-5 py-3 text-sm font-bold focus:ring-2 focus:ring-red-500 transition" required />
-                  </div>
-                </div>
-                {error && <p className="text-red-500 text-xs font-black">{error}</p>}
-                <button type="submit" className="w-full bg-red-500 text-white py-4 rounded-2xl font-black text-lg shadow-xl shadow-red-100 hover:bg-red-600 transition">Complete Registration</button>
-              </form>
-            ) : (
-              <form onSubmit={handleLogin} className="space-y-5">
-                <div>
-                  <label className="block text-[10px] font-black text-gray-400 uppercase mb-1 tracking-widest">Username</label>
-                  <input type="text" value={loginForm.username} onChange={e => setLoginForm({...loginForm, username: e.target.value})} className="w-full bg-gray-50 border-gray-200 rounded-2xl px-5 py-4 text-sm font-bold focus:ring-2 focus:ring-red-500 transition" required />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-black text-gray-400 uppercase mb-1 tracking-widest">Password</label>
-                  <input type="password" value={loginForm.password} onChange={e => setLoginForm({...loginForm, password: e.target.value})} className="w-full bg-gray-50 border-gray-200 rounded-2xl px-5 py-4 text-sm font-bold focus:ring-2 focus:ring-red-500 transition" required />
-                </div>
-                {error && <p className="text-red-500 text-xs font-black">{error}</p>}
-                <button type="submit" className="w-full bg-black text-white py-4 rounded-2xl font-black text-lg hover:bg-gray-900 transition shadow-xl shadow-gray-200">Sign In</button>
-              </form>
-            )}
-          </div>
-        </div>
-      </div>
+  const alertNearbyWorkers = () => {
+    if (!jobCustomerName || !jobCustomerContact || !findLocation) return;
+    const nearby = approvedWorkers.filter(
+      (w) => w.skill === findSkill.toLowerCase() && w.location.toLowerCase().includes(findLocation.toLowerCase()),
     );
+    if (!nearby.length) return;
+    setWorkerJobs((prev) => [
+      ...prev,
+      {
+        id: `job-${Date.now()}`,
+        customerName: jobCustomerName,
+        customerContact: jobCustomerContact,
+        skill: findSkill.toLowerCase(),
+        location: findLocation,
+        status: 'ALERTED',
+      },
+    ]);
   };
 
-  const renderDashboard = () => {
-    switch (state.currentUserRole) {
-      case UserRole.ADMIN: return state.isAdminLoggedIn ? <AdminDashboard state={state} updateState={updateState} /> : renderAuthForm();
-      case UserRole.RESTAURANT:
-        return state.loggedInRestaurantId ? <RestaurantDashboard state={state} updateState={updateState} /> : renderAuthForm();
-      case UserRole.RIDER:
-        return state.loggedInRiderId ? <RiderDashboard state={state} updateState={updateState} /> : renderAuthForm();
-      case UserRole.CUSTOMER:
-      default:
-        return state.loggedInCustomerId ? <CustomerDashboard state={state} updateState={updateState} /> : renderAuthForm();
-    }
-  };
+  const serviceTitle = {
+    DELIVERY: 'Delivery Service',
+    RIDE: 'DialMe Rider',
+    WORKERS: 'DialMe Workers',
+  }[service];
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col font-sans">
-      <nav className="bg-white border-b border-gray-200 sticky top-0 z-50 shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-2 group cursor-pointer" onClick={() => updateState(s => ({ ...s, currentUserRole: UserRole.CUSTOMER }))}>
-            <div className="w-10 h-10 bg-red-500 rounded-xl flex items-center justify-center text-white font-black shadow-lg shadow-red-200">DME</div>
-            <h1 className="text-xl font-black tracking-tighter">DialMe <span className="text-red-500">Eat</span></h1>
+    <div style={{ maxWidth: 920, margin: '0 auto', padding: 16, fontFamily: 'Inter, Arial, sans-serif' }}>
+      <div style={{ ...cardStyle, background: '#111827', color: '#fff' }}>
+        <h1 style={{ margin: 0 }}>DialMe Android Super App Prototype</h1>
+        <p style={{ marginBottom: 0, opacity: 0.85 }}>
+          Covers food delivery, passenger rides, and nearby worker dispatch with admin monitoring and approvals.
+        </p>
+      </div>
+
+      <div style={{ ...cardStyle, display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+        {(['DELIVERY', 'RIDE', 'WORKERS'] as AppService[]).map((item) => (
+          <button
+            key={item}
+            onClick={() => setService(item)}
+            style={{ ...chipButton, background: service === item ? '#111827' : '#fff', color: service === item ? '#fff' : '#111827' }}
+          >
+            {item}
+          </button>
+        ))}
+      </div>
+
+      <div style={{ ...cardStyle, display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+        {(['CUSTOMER', 'RESTAURANT', 'RIDER', 'WORKER', 'ADMIN'] as AppRole[]).map((item) => (
+          <button
+            key={item}
+            onClick={() => setRole(item)}
+            style={{ ...chipButton, background: role === item ? '#2563eb' : '#fff', color: role === item ? '#fff' : '#1f2937' }}
+          >
+            {item}
+          </button>
+        ))}
+      </div>
+
+      <h2>{serviceTitle} • {role} View</h2>
+
+      {service === 'DELIVERY' && role === 'RESTAURANT' && (
+        <>
+          <div style={cardStyle}>
+            <h3>Restaurant Onboarding</h3>
+            <input placeholder="Restaurant name" value={newRestaurant} onChange={(e) => setNewRestaurant(e.target.value)} />
+            <button onClick={addRestaurant} style={{ marginLeft: 8 }}>Submit for approval</button>
           </div>
-          <div className="flex items-center gap-4">
-            {!hasKey && <button onClick={handleSelectKey} className="bg-amber-500 text-white px-4 py-2 rounded-xl text-[10px] font-black hover:bg-amber-600 transition uppercase tracking-widest">Setup Key</button>}
-            <select className="bg-gray-100 rounded-xl px-4 py-2 text-xs font-black appearance-none outline-none focus:ring-2 focus:ring-red-500" value={state.currentUserRole} onChange={(e) => { setError(''); updateState(s => ({ ...s, currentUserRole: e.target.value as UserRole })); }}>
-              <option value={UserRole.CUSTOMER}>Customer</option>
-              <option value={UserRole.RESTAURANT}>Merchant</option>
-              <option value={UserRole.RIDER}>Rider</option>
-              <option value={UserRole.ADMIN}>Admin</option>
+          <div style={cardStyle}>
+            <h3>Create Food Items</h3>
+            <select value={selectedRestaurantId} onChange={(e) => setSelectedRestaurantId(e.target.value)}>
+              {restaurants.filter((r) => r.status === 'APPROVED').map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
-            {(state.loggedInRestaurantId || state.loggedInRiderId || state.loggedInCustomerId || state.isAdminLoggedIn) && (
-              <button onClick={handleLogout} className="text-xs font-black text-gray-400 hover:text-red-500 transition uppercase tracking-widest">Logout</button>
-            )}
+            <input placeholder="Food item" value={newFoodName} onChange={(e) => setNewFoodName(e.target.value)} style={{ marginLeft: 8 }} />
+            <input placeholder="Price" type="number" value={newFoodPrice} onChange={(e) => setNewFoodPrice(e.target.value)} style={{ marginLeft: 8 }} />
+            <button onClick={addFoodItem} style={{ marginLeft: 8 }}>Add item</button>
           </div>
+        </>
+      )}
+
+      {service === 'DELIVERY' && role === 'CUSTOMER' && (
+        <div style={cardStyle}>
+          <h3>Order Food</h3>
+          <input placeholder="Your name" value={customerName} onChange={(e) => setCustomerName(e.target.value)} />
+          <input placeholder="Delivery address" value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} style={{ marginLeft: 8 }} />
+          <select value={selectedItemId} onChange={(e) => setSelectedItemId(e.target.value)} style={{ marginLeft: 8 }}>
+            {foodItems.map((f) => <option key={f.id} value={f.id}>{f.name} - LKR {f.price}</option>)}
+          </select>
+          <button onClick={createFoodOrder} style={{ marginLeft: 8 }}>Place order</button>
         </div>
-      </nav>
-      <main className="flex-1 max-w-7xl mx-auto w-full p-4 md:p-8">{renderDashboard()}</main>
-      <footer className="bg-white border-t border-gray-100 p-4 text-center">
-        <div className="max-w-7xl mx-auto text-[10px] text-gray-300 font-black uppercase tracking-[0.2em]">DialMe Eat &copy; 2025 • Voice-First Food Network</div>
-      </footer>
+      )}
+
+      {service === 'DELIVERY' && role === 'RIDER' && (
+        <div style={cardStyle}>
+          <h3>Delivery Rider Flow</h3>
+          {deliveryOrders.map((order) => (
+            <div key={order.id} style={{ border: '1px solid #e5e7eb', borderRadius: 8, padding: 10, marginBottom: 8 }}>
+              <strong>{order.customerName}</strong> • {order.address} • {order.status}
+              {order.status === 'PLACED' && approvedDeliveryRiders[0] && (
+                <button
+                  onClick={() => setDeliveryOrders((prev) => prev.map((o) => o.id === order.id ? { ...o, status: 'ACCEPTED', riderId: approvedDeliveryRiders[0].id } : o))}
+                  style={{ marginLeft: 8 }}
+                >Accept</button>
+              )}
+              {order.status === 'ACCEPTED' && (
+                <button onClick={() => setDeliveryOrders((prev) => prev.map((o) => o.id === order.id ? { ...o, status: 'PICKED_UP' } : o))} style={{ marginLeft: 8 }}>Picked up</button>
+              )}
+              {order.status === 'PICKED_UP' && (
+                <button onClick={() => setDeliveryOrders((prev) => prev.map((o) => o.id === order.id ? { ...o, status: 'DELIVERED' } : o))} style={{ marginLeft: 8 }}>Complete delivery</button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {service === 'RIDE' && role === 'CUSTOMER' && (
+        <div style={cardStyle}>
+          <h3>Passenger Ride Request</h3>
+          <input placeholder="Passenger name" value={passengerName} onChange={(e) => setPassengerName(e.target.value)} />
+          <input placeholder="Pickup" value={pickup} onChange={(e) => setPickup(e.target.value)} style={{ marginLeft: 8 }} />
+          <input placeholder="Dropoff" value={dropoff} onChange={(e) => setDropoff(e.target.value)} style={{ marginLeft: 8 }} />
+          <button onClick={createRideRequest} style={{ marginLeft: 8 }}>Request ride</button>
+        </div>
+      )}
+
+      {service === 'RIDE' && role === 'RIDER' && (
+        <div style={cardStyle}>
+          <h3>Rider Accept & Complete</h3>
+          {rideRequests.map((request) => (
+            <div key={request.id} style={{ border: '1px solid #e5e7eb', borderRadius: 8, padding: 10, marginBottom: 8 }}>
+              <strong>{request.passengerName}</strong> • {request.pickup} → {request.dropoff} • {request.status}
+              {request.status === 'REQUESTED' && approvedRideRiders[0] && (
+                <button onClick={() => setRideRequests((prev) => prev.map((r) => r.id === request.id ? { ...r, status: 'ACCEPTED', riderId: approvedRideRiders[0].id } : r))} style={{ marginLeft: 8 }}>Accept</button>
+              )}
+              {request.status === 'ACCEPTED' && (
+                <button onClick={() => setRideRequests((prev) => prev.map((r) => r.id === request.id ? { ...r, status: 'COMPLETED' } : r))} style={{ marginLeft: 8 }}>Complete trip</button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {service === 'WORKERS' && role === 'WORKER' && (
+        <>
+          <div style={cardStyle}>
+            <h3>Worker Registration</h3>
+            <input placeholder="Worker name" value={workerName} onChange={(e) => setWorkerName(e.target.value)} />
+            <select value={workerSkill} onChange={(e) => setWorkerSkill(e.target.value)} style={{ marginLeft: 8 }}>
+              <option value="electrician">Electrician</option>
+              <option value="plumber">Plumber</option>
+              <option value="ac technician">AC Technician</option>
+            </select>
+            <input placeholder="Location" value={workerLocation} onChange={(e) => setWorkerLocation(e.target.value)} style={{ marginLeft: 8 }} />
+            <button onClick={registerWorker} style={{ marginLeft: 8 }}>Register</button>
+          </div>
+          <div style={cardStyle}>
+            <h3>Worker Job Alerts</h3>
+            {workerJobs.map((job) => (
+              <div key={job.id} style={{ border: '1px solid #e5e7eb', borderRadius: 8, padding: 10, marginBottom: 8 }}>
+                <strong>{job.skill}</strong> near {job.location} • {job.status}
+                {job.status === 'ALERTED' && (
+                  <button onClick={() => setWorkerJobs((prev) => prev.map((j) => j.id === job.id ? { ...j, status: 'ACCEPTED', workerId: approvedWorkers[0]?.id } : j))} style={{ marginLeft: 8 }}>Accept work</button>
+                )}
+                {job.status === 'ACCEPTED' && (
+                  <button onClick={() => setWorkerJobs((prev) => prev.map((j) => j.id === job.id ? { ...j, status: 'COMPLETED' } : j))} style={{ marginLeft: 8 }}>Complete work</button>
+                )}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {service === 'WORKERS' && role === 'CUSTOMER' && (
+        <div style={cardStyle}>
+          <h3>Find Nearby Worker</h3>
+          <input placeholder="Your name" value={jobCustomerName} onChange={(e) => setJobCustomerName(e.target.value)} />
+          <input placeholder="Contact" value={jobCustomerContact} onChange={(e) => setJobCustomerContact(e.target.value)} style={{ marginLeft: 8 }} />
+          <select value={findSkill} onChange={(e) => setFindSkill(e.target.value)} style={{ marginLeft: 8 }}>
+            <option value="electrician">Electrician</option>
+            <option value="plumber">Plumber</option>
+            <option value="ac technician">AC Technician</option>
+          </select>
+          <input placeholder="Nearby location (e.g. Colombo)" value={findLocation} onChange={(e) => setFindLocation(e.target.value)} style={{ marginLeft: 8 }} />
+          <button onClick={alertNearbyWorkers} style={{ marginLeft: 8 }}>Alert nearby workers</button>
+          <p style={{ marginTop: 8, color: '#4b5563' }}>Matching alerts are sent to all nearby workers with this skill. First accepted worker gets customer details.</p>
+        </div>
+      )}
+
+      {role === 'ADMIN' && (
+        <div style={cardStyle}>
+          <h3>Admin Monitoring & Permissions</h3>
+          <p>Pending restaurants: {restaurants.filter((r) => r.status === 'PENDING').length}</p>
+          <p>Pending delivery riders: {deliveryRiders.filter((r) => r.status === 'PENDING').length}</p>
+          <p>Pending workers: {workers.filter((w) => w.status === 'PENDING').length}</p>
+          <p>Active food orders: {deliveryOrders.filter((o) => o.status !== 'DELIVERED').length}</p>
+          <p>Active rides: {rideRequests.filter((r) => r.status !== 'COMPLETED').length}</p>
+          <p>Open worker jobs: {workerJobs.filter((j) => j.status !== 'COMPLETED').length}</p>
+
+          {restaurants.filter((r) => r.status === 'PENDING').map((r) => (
+            <div key={r.id}><button onClick={() => setRestaurants((prev) => prev.map((item) => item.id === r.id ? { ...item, status: 'APPROVED' } : item))}>Approve restaurant: {r.name}</button></div>
+          ))}
+          {workers.filter((w) => w.status === 'PENDING').map((w) => (
+            <div key={w.id}><button onClick={() => setWorkers((prev) => prev.map((item) => item.id === w.id ? { ...item, status: 'APPROVED' } : item))}>Approve worker: {w.name} ({w.skill})</button></div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };
